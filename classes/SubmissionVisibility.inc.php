@@ -2,17 +2,23 @@
 
 class SubmissionVisibility
 {
-    private int $contextId;
-    private int $userId;
+    /** @var int */
+    private $contextId;
+
+    /** @var int */
+    private $userId;
+
     /** @var int[] */
-    private array $roleIds;
-    private bool $contextPublishes;
+    private $roleIds;
+
+    /** @var bool */
+    private $contextPublishes;
 
     /** @var array<int, bool> */
-    private array $workflowAccessBySubmissionId = [];
+    private $workflowAccessBySubmissionId = [];
 
     /** @var array<int, bool> */
-    private array $anonymizeAuthorBySubmissionId = [];
+    private $anonymizeAuthorBySubmissionId = [];
 
     /** @param int[] $roleIds Roles from the core's authorized request context. */
     public function __construct(Context $context, User $user, array $roleIds)
@@ -32,7 +38,9 @@ class SubmissionVisibility
         }
 
         $submissionId = (int) $submission->getId();
-        $this->workflowAccessBySubmissionId[$submissionId] ??= $this->hasEditorialWorkflowAccess($submission);
+        if (!isset($this->workflowAccessBySubmissionId[$submissionId])) {
+            $this->workflowAccessBySubmissionId[$submissionId] = $this->hasEditorialWorkflowAccess($submission);
+        }
         $publication = $submission->getCurrentPublication();
 
         return [
