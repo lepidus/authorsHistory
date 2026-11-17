@@ -54,13 +54,31 @@ class AuthorsHistoryDAO extends DAO
         return $authors;
     }
 
-    public function getSimilarAuthors($email, $orcid, $givenName, $itemsPerPageLimit)
-    {
+    public function getSimilarAuthors(
+        $email,
+        $orcid,
+        $givenName,
+        $itemsPerPageLimit,
+        ?SubmissionVisibility $visibility = null,
+        ?int $contextId = null
+    ) {
         $authors = [];
 
         if (!empty($email)) {
             $authorsByEmail = $this->getAuthorsByEmail($email);
-            $authors = (sizeof($authorsByEmail) > $itemsPerPageLimit) ? $this->getAuthorIdByGivenNameAndEmail($givenName, $email) : $authorsByEmail;
+            $emailMatchCount = count($authorsByEmail);
+            if ($visibility && $emailMatchCount > $itemsPerPageLimit) {
+                $emailMatchCount = 0;
+                foreach ($authorsByEmail as $authorId) {
+                    $submission = $this->getSubmittedAuthorSubmission($authorId, $contextId, $visibility);
+                    if ($submission && ++$emailMatchCount > $itemsPerPageLimit) {
+                        break;
+                    }
+                }
+            }
+            $authors = $emailMatchCount > $itemsPerPageLimit
+                ? $this->getAuthorIdByGivenNameAndEmail($givenName, $email)
+                : $authorsByEmail;
         }
 
         if (!empty($orcid)) {
@@ -71,24 +89,51 @@ class AuthorsHistoryDAO extends DAO
         return $authors;
     }
 
-    public function getAuthorSubmissions($contextId, $orcid, $email, $givenName, $itemsPerPageLimit)
-    {
-        $authors = $this->getSimilarAuthors($email, $orcid, $givenName, $itemsPerPageLimit);
-        $submissions = array();
-        foreach ($authors as $autorId) {
-            $author = DAOregistry::getDAO('AuthorDAO')->getById($autorId);
-
-            if (!is_null($author)) {
-                $authorPublication = DAORegistry::getDAO('PublicationDAO')->getById($author->getData('publicationId'));
-                $authorSubmission = DAORegistry::getDAO('SubmissionDAO')->getById($authorPublication->getData('submissionId'));
-
-                if ($authorSubmission->getData('contextId') == $contextId && $authorSubmission->getData('dateSubmitted') && !in_array($authorSubmission, $submissions)) {
-                    $submissions[] = $authorSubmission;
-                }
+    public function getAuthorSubmissions(
+        $contextId,
+        $orcid,
+        $email,
+        $givenName,
+        $itemsPerPageLimit,
+        ?SubmissionVisibility $visibility = null
+    ) {
+        $authors = $this->getSimilarAuthors($email, $orcid, $givenName, $itemsPerPageLimit, $visibility, $contextId);
+        $submissions = [];
+        foreach ($authors as $authorId) {
+            $submission = $this->getSubmittedAuthorSubmission($authorId, $contextId, $visibility);
+            if ($submission && !isset($submissions[$submission->getId()])) {
+                $submissions[$submission->getId()] = $submission;
             }
         }
 
-        return $submissions;
+        return array_values($submissions);
+    }
+
+    private function getSubmittedAuthorSubmission(
+        $authorId,
+        ?int $contextId,
+        ?SubmissionVisibility $visibility
+    ): ?Submission {
+        $author = DAORegistry::getDAO('AuthorDAO')->getById($authorId);
+        if (!$author) {
+            return null;
+        }
+
+        $publication = DAORegistry::getDAO('PublicationDAO')->getById($author->getData('publicationId'));
+        if (!$publication) {
+            return null;
+        }
+
+        $submission = DAORegistry::getDAO('SubmissionDAO')->getById($publication->getData('submissionId'));
+        if (!$submission || (int) $submission->getData('contextId') !== $contextId || !$submission->getData('dateSubmitted')) {
+            return null;
+        }
+
+        if ($visibility && !$visibility->canViewAuthorship($submission, (int) $publication->getData('status') === STATUS_PUBLISHED)) {
+            return null;
+        }
+
+        return $submission;
     }
 
     public function _authorFromRow($row)

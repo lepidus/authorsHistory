@@ -40,14 +40,15 @@
 
                 {$totalAuthorSubmissions = count($authorData['submissions']) }
                 {$totalPages = ceil($totalAuthorSubmissions/ $itemsPerPage) }
-                    {foreach from=$authorData['submissions'] item=sub}
+                    {foreach from=$authorData['submissions'] item=entry}
+                            {assign var=sub value=$entry.submission}
                             <div class="authorPublication">
                                 <div class="submissionId">
                                     <span>{$sub->getId()|escape}</span>
                                 </div>
                                 <div class="submissionTitle">
-                                    {if $userIsManager}
-                                        <a href="{url page="workflow" op="access" path=$sub->getBestId()}" target="_blank" rel="noopener noreferrer">
+                                    {if $entry.workflow}
+                                        <a href="{url page="workflow" op="access" path=$sub->getId()}" target="_blank" rel="noopener noreferrer">
                                             {$sub->getCurrentPublication()->getLocalizedFullTitle()|escape}
                                         </a>
                                     {else}
@@ -57,7 +58,7 @@
                                     {/if}
                                 </div>
                                 <div class="submissionStatus">
-                                    {if $sub->getStatus() == STATUS_PUBLISHED}
+                                    {if $entry.published}
                                         <a href="{url page=$submissionType op="view" path=$sub->getBestId()}" target="_blank" rel="noopener noreferrer">
                                             {translate key=$sub->getStatusKey()}
                                         </a>
