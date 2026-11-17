@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 use PKP\db\DAO;
 use APP\submission\Submission;
 use APP\publication\Publication;
+use PKP\submission\PKPSubmission;
 
 class AuthorsHistoryDAO extends DAO
 {
@@ -83,15 +84,26 @@ class AuthorsHistoryDAO extends DAO
         return $this->executeQuery($query);
     }
 
-    public function getSimilarAuthors($contextId, $email, $orcid, $givenName, $itemsPerPageLimit)
-    {
+    public function getSimilarAuthors(
+        $contextId,
+        $email,
+        $orcid,
+        $givenName,
+        $itemsPerPageLimit,
+        ?SubmissionVisibility $visibility = null
+    ) {
         $authors = [];
 
         if (!empty($email)) {
-            $authorsByEmailQuery = $this->getSimilarAuthorsByEmail($email, $contextId);
-            $authors = ($authorsByEmailQuery->count() > $itemsPerPageLimit)
+            $authorsByEmail = $this->getSimilarAuthorsByEmail($email, $contextId, true);
+            $emailMatchCount = count($authorsByEmail);
+            if ($visibility && $emailMatchCount > $itemsPerPageLimit) {
+                $submissions = $this->getSubmissionsFromIds(array_unique(array_column($authorsByEmail, 'submission_id')));
+                $emailMatchCount = count($this->getVisibleAuthorMatches($authorsByEmail, $submissions, $visibility));
+            }
+            $authors = $emailMatchCount > $itemsPerPageLimit
                 ? $this->getSimilarAuthorsByGivenNameAndEmail($givenName, $email, $contextId)
-                : $this->executeQuery($authorsByEmailQuery);
+                : $authorsByEmail;
         }
 
         if (!empty($orcid)) {
@@ -106,9 +118,35 @@ class AuthorsHistoryDAO extends DAO
         return $authors;
     }
 
-    public function getAuthorSubmissions($contextId, $orcid, $email, $givenName, $itemsPerPageLimit)
+    private function getVisibleAuthorMatches(array $authors, array $submissions, SubmissionVisibility $visibility): array
     {
-        $similarAuthors = $this->getSimilarAuthors($contextId, $email, $orcid, $givenName, $itemsPerPageLimit);
+        if (!$authors) {
+            return [];
+        }
+
+        $publishedAuthors = DB::table('authors as a')
+            ->join('publications as p', 'a.publication_id', '=', 'p.publication_id')
+            ->whereIn('a.author_id', array_keys($authors))
+            ->where('p.status', '=', PKPSubmission::STATUS_PUBLISHED)
+            ->pluck('a.author_id')
+            ->all();
+        $publishedAuthorIds = array_fill_keys($publishedAuthors, true);
+
+        return array_filter($authors, function (array $author) use ($submissions, $visibility, $publishedAuthorIds): bool {
+            $submission = $submissions[$author['submission_id']] ?? null;
+            return $submission && $visibility->canViewAuthorship($submission, isset($publishedAuthorIds[$author['author_id']]));
+        });
+    }
+
+    public function getAuthorSubmissions(
+        $contextId,
+        $orcid,
+        $email,
+        $givenName,
+        $itemsPerPageLimit,
+        ?SubmissionVisibility $visibility = null
+    ) {
+        $similarAuthors = $this->getSimilarAuthors($contextId, $email, $orcid, $givenName, $itemsPerPageLimit, $visibility);
 
         $submissionsIds = [];
         foreach ($similarAuthors as $authorData) {
@@ -118,7 +156,13 @@ class AuthorsHistoryDAO extends DAO
             }
         }
 
-        return $this->getSubmissionsFromIds(array_values($submissionsIds));
+        $submissions = $this->getSubmissionsFromIds(array_values($submissionsIds));
+        if (!$visibility) {
+            return $submissions;
+        }
+
+        $visibleAuthors = $this->getVisibleAuthorMatches($similarAuthors, $submissions, $visibility);
+        return array_intersect_key($submissions, array_flip(array_column($visibleAuthors, 'submission_id')));
     }
 
     private function getSubmissionsFromIds(array $submissionsIds)
@@ -127,8 +171,18 @@ class AuthorsHistoryDAO extends DAO
             ->leftJoin('publications AS p', 's.current_publication_id', '=', 'p.publication_id')
             ->leftJoin('publication_settings AS ps', 'p.publication_id', '=', 'ps.publication_id')
             ->whereIn('s.submission_id', $submissionsIds)
+            ->whereColumn('p.submission_id', 's.submission_id')
             ->whereIn('ps.setting_name', ['urlPath', 'title', 'subtitle'])
-            ->select('s.submission_id', 's.status', 'p.publication_id', 'ps.locale', 'ps.setting_name', 'ps.setting_value')
+            ->select(
+                's.submission_id',
+                's.context_id',
+                's.status',
+                'p.publication_id',
+                'p.status as publication_status',
+                'ps.locale',
+                'ps.setting_name',
+                'ps.setting_value'
+            )
             ->get();
 
         $submissions = [];
@@ -139,10 +193,12 @@ class AuthorsHistoryDAO extends DAO
             if (!isset($submissions[$submissionId])) {
                 $publication = new Publication();
                 $publication->setData('id', $rowData['publication_id']);
+                $publication->setData('status', (int) $rowData['publication_status']);
 
                 $submission = new Submission();
                 $submission->setAllData([
                     'id' => $submissionId,
+                    'contextId' => (int) $rowData['context_id'],
                     'status' => $rowData['status'],
                     'currentPublicationId' => $rowData['publication_id'],
                     'publications' => [$publication]
