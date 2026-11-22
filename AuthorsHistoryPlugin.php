@@ -72,13 +72,11 @@ class AuthorsHistoryPlugin extends GenericPlugin
             $authorData['submissions'] = [];
             foreach ($authorSubmissions as $authorSubmission) {
                 $access = $visibility->getAccess($authorSubmission);
-                if ($access['workflow'] || $access['published']) {
-                    $authorData['submissions'][] = [
-                        'submission' => $authorSubmission,
-                        'workflow' => $access['workflow'],
-                        'published' => $access['published'],
-                    ];
-                }
+                $authorData['submissions'][] = [
+                    'submission' => $authorSubmission,
+                    'workflow' => $access['workflow'],
+                    'published' => $access['published'],
+                ];
             }
 
             $listAuthorsData[] = $authorData;

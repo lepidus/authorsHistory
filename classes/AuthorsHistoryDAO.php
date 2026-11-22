@@ -124,17 +124,20 @@ class AuthorsHistoryDAO extends DAO
             return [];
         }
 
-        $publishedAuthors = DB::table('authors as a')
+        $versions = DB::table('authors as a')
             ->join('publications as p', 'a.publication_id', '=', 'p.publication_id')
             ->whereIn('a.author_id', array_keys($authors))
-            ->where('p.status', '=', PKPSubmission::STATUS_PUBLISHED)
-            ->pluck('a.author_id')
-            ->all();
-        $publishedAuthorIds = array_fill_keys($publishedAuthors, true);
+            ->get(['a.author_id', 'a.publication_id', 'p.status'])
+            ->keyBy('author_id');
 
-        return array_filter($authors, function (array $author) use ($submissions, $visibility, $publishedAuthorIds): bool {
+        return array_filter($authors, function (array $author) use ($submissions, $visibility, $versions): bool {
             $submission = $submissions[$author['submission_id']] ?? null;
-            return $submission && $visibility->canViewAuthorship($submission, isset($publishedAuthorIds[$author['author_id']]));
+            $version = $versions->get($author['author_id']);
+            return $submission && $version && $visibility->canViewAuthorship(
+                $submission,
+                (int) $version->publication_id,
+                (int) $version->status === PKPSubmission::STATUS_PUBLISHED
+            );
         });
     }
 
