@@ -4,10 +4,11 @@ namespace APP\plugins\generic\authorsHistory\classes;
 
 use APP\core\Application;
 use APP\facades\Repo;
-use APP\journal\Journal;
 use APP\submission\Submission;
 use PKP\API\v1\submissions\AnonymizeData;
 use PKP\context\Context;
+use PKP\plugins\PluginRegistry;
+use PKP\security\Role;
 use PKP\core\PKPRequest;
 use PKP\submission\PKPSubmission;
 use PKP\submission\reviewAssignment\ReviewAssignment;
@@ -21,6 +22,7 @@ class SubmissionVisibility
     /** @var int[] */
     private array $roleIds;
     private bool $contextPublishes;
+    private bool $canReadArticleReport;
 
     /** @var array<int, bool> */
     private array $workflowAccessBySubmissionId = [];
@@ -35,8 +37,14 @@ class SubmissionVisibility
         $this->userId = (int) $user->getId();
         $this->roleIds = $roleIds;
         $this->request = $request;
+        $this->canReadArticleReport = false;
+        if (Application::getName() === 'ojs2' && array_intersect($roleIds, [Role::ROLE_ID_MANAGER, Role::ROLE_ID_SUB_EDITOR, Role::ROLE_ID_SITE_ADMIN])) {
+            // The reports handler exposes all submissions when the OJS Articles Report is registered.
+            PluginRegistry::loadPlugin('reports', 'articles', $this->contextId);
+            $this->canReadArticleReport = (bool) PluginRegistry::getPlugin('reports', 'ArticleReportPlugin');
+        }
         $this->contextPublishes = $context->getEnabled()
-            && (!($context instanceof Journal) || $context->getData('publishingMode') != Journal::PUBLISHING_MODE_NONE);
+            && $context->getData('publishingMode') != $context::PUBLISHING_MODE_NONE;
     }
 
     /** @return array{workflow: bool, published: bool} */
@@ -59,10 +67,16 @@ class SubmissionVisibility
         ];
     }
 
-    public function canViewAuthorship(Submission $submission, bool $authorPublicationIsPublished): bool
+    public function canViewAuthorship(Submission $submission, int $authorPublicationId, bool $authorPublicationIsPublished): bool
     {
         $access = $this->getAccess($submission);
-        return $access['workflow'] || ($access['published'] && $authorPublicationIsPublished);
+        if ($access['workflow'] || ($access['published'] && $authorPublicationIsPublished)) {
+            return true;
+        }
+
+        return $this->canReadArticleReport
+            && (int) $submission->getData('contextId') === $this->contextId
+            && $authorPublicationId === (int) $submission->getData('currentPublicationId');
     }
 
     private function isAuthorAnonymized(Submission $submission): bool

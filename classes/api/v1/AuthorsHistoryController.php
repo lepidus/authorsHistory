@@ -116,9 +116,6 @@ class AuthorsHistoryController extends PKPBaseController
 
         foreach ($authorSubmissions as $authorSubmission) {
             $access = $visibility->getAccess($authorSubmission);
-            if (!$access['workflow'] && !$access['published']) {
-                continue;
-            }
 
             $currentPublication = $authorSubmission->getCurrentPublication();
             $submissions[] = [
