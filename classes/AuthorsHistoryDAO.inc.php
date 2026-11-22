@@ -129,7 +129,11 @@ class AuthorsHistoryDAO extends DAO
             return null;
         }
 
-        if ($visibility && !$visibility->canViewAuthorship($submission, (int) $publication->getData('status') === STATUS_PUBLISHED)) {
+        if ($visibility && !$visibility->canViewAuthorship(
+            $submission,
+            (int) $publication->getId(),
+            (int) $publication->getData('status') === STATUS_PUBLISHED
+        )) {
             return null;
         }
 

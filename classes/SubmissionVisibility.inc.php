@@ -14,6 +14,9 @@ class SubmissionVisibility
     /** @var bool */
     private $contextPublishes;
 
+    /** @var bool */
+    private $canReadArticleReport;
+
     /** @var array<int, bool> */
     private $workflowAccessBySubmissionId = [];
 
@@ -26,8 +29,14 @@ class SubmissionVisibility
         $this->contextId = (int) $context->getId();
         $this->userId = (int) $user->getId();
         $this->roleIds = $roleIds;
+        $this->canReadArticleReport = false;
+        if (Application::getName() === 'ojs2' && array_intersect($roleIds, [ROLE_ID_MANAGER, ROLE_ID_SUB_EDITOR, ROLE_ID_SITE_ADMIN])) {
+            // The reports handler exposes all submissions when the OJS Articles Report is registered.
+            PluginRegistry::loadPlugin('reports', 'articles', $this->contextId);
+            $this->canReadArticleReport = (bool) PluginRegistry::getPlugin('reports', 'ArticleReportPlugin');
+        }
         $this->contextPublishes = $context->getEnabled()
-            && (Application::getName() !== 'ojs2' || $context->getData('publishingMode') != PUBLISHING_MODE_NONE);
+            && $context->getData('publishingMode') != PUBLISHING_MODE_NONE;
     }
 
     /** @return array{workflow: bool, published: bool} */
@@ -52,10 +61,16 @@ class SubmissionVisibility
         ];
     }
 
-    public function canViewAuthorship(Submission $submission, bool $authorPublicationIsPublished): bool
+    public function canViewAuthorship(Submission $submission, int $authorPublicationId, bool $authorPublicationIsPublished): bool
     {
         $access = $this->getAccess($submission);
-        return $access['workflow'] || ($access['published'] && $authorPublicationIsPublished);
+        if ($access['workflow'] || ($access['published'] && $authorPublicationIsPublished)) {
+            return true;
+        }
+
+        return $this->canReadArticleReport
+            && (int) $submission->getData('contextId') === $this->contextId
+            && $authorPublicationId === (int) $submission->getData('currentPublicationId');
     }
 
     public function isAuthorAnonymized(Submission $submission): bool
