@@ -179,6 +179,7 @@ class AuthorsHistoryDAO extends DAO
             ->select(
                 's.submission_id',
                 's.context_id',
+                's.date_submitted',
                 's.status',
                 'p.publication_id',
                 'p.status as publication_status',
@@ -202,6 +203,7 @@ class AuthorsHistoryDAO extends DAO
                 $submission->setAllData([
                     'id' => $submissionId,
                     'contextId' => (int) $rowData['context_id'],
+                    'dateSubmitted' => $rowData['date_submitted'],
                     'status' => $rowData['status'],
                     'currentPublicationId' => $rowData['publication_id'],
                     'publications' => [$publication]
