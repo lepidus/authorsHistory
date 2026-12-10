@@ -20,6 +20,7 @@ use PKP\db\DAORegistry;
 use PKP\plugins\Hook;
 use PKP\security\Role;
 use APP\plugins\generic\authorsHistory\classes\AuthorsHistoryDAO;
+use APP\plugins\generic\authorsHistory\classes\SubmissionVisibility;
 
 class AuthorsHistoryPlugin extends GenericPlugin
 {
@@ -41,7 +42,7 @@ class AuthorsHistoryPlugin extends GenericPlugin
         return $success;
     }
 
-    private function getAuthorsData($submission, $itemsPerPageLimit)
+    private function getAuthorsData($submission, $itemsPerPageLimit, SubmissionVisibility $visibility)
     {
         $listAuthorsData = [];
         $publication = $submission->getCurrentPublication();
@@ -59,13 +60,24 @@ class AuthorsHistoryPlugin extends GenericPlugin
             $givenName = $author->getLocalizedGivenName();
             $authorsHistoryDAO = new AuthorsHistoryDAO();
 
-            $authorData['submissions'] = $authorsHistoryDAO->getAuthorSubmissions(
+            $authorSubmissions = $authorsHistoryDAO->getAuthorSubmissions(
                 $contextId,
                 $authorData['orcid'],
                 $authorData['email'],
                 $givenName,
-                $itemsPerPageLimit
+                $itemsPerPageLimit,
+                $visibility
             );
+
+            $authorData['submissions'] = [];
+            foreach ($authorSubmissions as $authorSubmission) {
+                $access = $visibility->getAccess($authorSubmission);
+                $authorData['submissions'][] = [
+                    'submission' => $authorSubmission,
+                    'workflow' => $access['workflow'],
+                    'published' => $access['published'],
+                ];
+            }
 
             $listAuthorsData[] = $authorData;
         }
@@ -84,13 +96,16 @@ class AuthorsHistoryPlugin extends GenericPlugin
             return false;
         }
 
-        $smarty->assign(
-            'userIsManager',
-            $user->hasRole(Application::getWorkflowTypeRoles()[WORKFLOW_TYPE_EDITORIAL], $request->getContext()->getId())
-        );
-        $itemsPerPage = $request->getContext()->getData('itemsPerPage');
+        $context = $request->getContext();
+        $roleIds = $request->getRouter()->getHandler()->getAuthorizedContextObject(Application::ASSOC_TYPE_USER_ROLES);
+        $visibility = new SubmissionVisibility($context, $user, (array) $roleIds);
+        if (!$visibility->getAccess($submission)['workflow']) {
+            return false;
+        }
+
+        $itemsPerPage = $context->getData('itemsPerPage');
         $smarty->assign([
-            'listDataAuthors' => $this->getAuthorsData($submission, $itemsPerPage),
+            'listDataAuthors' => $this->getAuthorsData($submission, $itemsPerPage, $visibility),
             'itemsPerPage', $itemsPerPage,
             'submissionType' => $this->getSubmissionType()
         ]);
