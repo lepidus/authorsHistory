@@ -1,6 +1,7 @@
 <?php
 
 use PKP\tests\DatabaseTestCase;
+use APP\core\Application;
 use APP\facades\Repo;
 use APP\submission\Submission;
 use APP\publication\Publication;
@@ -54,7 +55,7 @@ class AuthorsHistoryDAOTest extends DatabaseTestCase
 
     private function createTestSubmission(): Submission
     {
-        $context = DAORegistry::getDAO('JournalDAO')->getById($this->contextId);
+        $context = Application::getContextDAO()->getById($this->contextId);
 
         $submission = new Submission();
         $submission->setData('contextId', $this->contextId);

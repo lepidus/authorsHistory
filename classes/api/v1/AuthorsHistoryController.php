@@ -12,7 +12,7 @@ use PKP\core\PKPBaseController;
 use PKP\core\PKPRequest;
 use PKP\security\authorization\SubmissionAccessPolicy;
 use PKP\security\Role;
-use PKP\submission\PKPSubmission;
+use APP\plugins\generic\authorsHistory\classes\SubmissionVisibility;
 
 class AuthorsHistoryController extends PKPBaseController
 {
@@ -59,13 +59,28 @@ class AuthorsHistoryController extends PKPBaseController
             $itemsPerPage = 25;
         }
 
-        $listAuthorsData = $this->buildAuthorsData($publication, $contextId, $itemsPerPage, $pkpRequest);
+        $visibility = new SubmissionVisibility(
+            $context,
+            $pkpRequest->getUser(),
+            (array) $this->getAuthorizedContextObject(Application::ASSOC_TYPE_USER_ROLES),
+            $pkpRequest
+        );
+        if (!$visibility->getAccess($submission)['workflow']) {
+            return response()->json([], Response::HTTP_OK);
+        }
+
+        $listAuthorsData = $this->buildAuthorsData($publication, $contextId, $itemsPerPage, $pkpRequest, $visibility);
 
         return response()->json($listAuthorsData, Response::HTTP_OK);
     }
 
-    private function buildAuthorsData($publication, int $contextId, int $itemsPerPage, $pkpRequest): array
-    {
+    private function buildAuthorsData(
+        $publication,
+        int $contextId,
+        int $itemsPerPage,
+        $pkpRequest,
+        SubmissionVisibility $visibility
+    ): array {
         $correspondenceContact = $publication->getData('primaryContactId');
         $authorsHistoryDAO = new AuthorsHistoryDAO();
         $listAuthorsData = [];
@@ -83,30 +98,33 @@ class AuthorsHistoryController extends PKPBaseController
                 $authorData['orcid'],
                 $authorData['email'],
                 $author->getLocalizedGivenName(),
-                $itemsPerPage
+                $itemsPerPage,
+                $visibility
             );
 
-            $authorData['submissions'] = $this->formatSubmissions($authorSubmissions, $pkpRequest);
+            $authorData['submissions'] = $this->formatSubmissions($authorSubmissions, $pkpRequest, $visibility);
             $listAuthorsData[] = $authorData;
         }
 
         return $listAuthorsData;
     }
 
-    private function formatSubmissions(array $authorSubmissions, $pkpRequest): array
+    private function formatSubmissions(array $authorSubmissions, $pkpRequest, SubmissionVisibility $visibility): array
     {
         $submissionType = $this->getSubmissionType();
         $submissions = [];
 
         foreach ($authorSubmissions as $authorSubmission) {
+            $access = $visibility->getAccess($authorSubmission);
+
             $currentPublication = $authorSubmission->getCurrentPublication();
             $submissions[] = [
                 'id' => $authorSubmission->getId(),
                 'title' => $currentPublication ? $currentPublication->getLocalizedFullTitle() : '',
                 'status' => $authorSubmission->getData('status'),
                 'statusLabel' => __($authorSubmission->getStatusKey()),
-                'urlWorkflow' => $this->buildWorkflowUrl($pkpRequest, $authorSubmission),
-                'urlPublished' => $this->buildPublishedUrl($pkpRequest, $authorSubmission, $submissionType),
+                'urlWorkflow' => $access['workflow'] ? $this->buildWorkflowUrl($pkpRequest, $authorSubmission) : null,
+                'urlPublished' => $access['published'] ? $this->buildPublishedUrl($pkpRequest, $authorSubmission, $submissionType) : null,
             ];
         }
 
@@ -125,12 +143,8 @@ class AuthorsHistoryController extends PKPBaseController
         );
     }
 
-    private function buildPublishedUrl($pkpRequest, $submission, string $submissionType): ?string
+    private function buildPublishedUrl($pkpRequest, $submission, string $submissionType): string
     {
-        if ($submission->getData('status') != PKPSubmission::STATUS_PUBLISHED) {
-            return null;
-        }
-
         return $pkpRequest->getDispatcher()->url(
             $pkpRequest,
             Application::ROUTE_PAGE,

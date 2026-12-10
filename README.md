@@ -2,6 +2,8 @@
 
 This plugin adds a tab in the submission view, where all submissions from each contributor are listed. It's useful so that editors/moderators can quickly see which other works the contributors are involved.
 
+The tab requires editorial access to the submission being viewed. In OJS, editors who can run the Articles Report also see matches from the current publication of other submissions in the journal. The history can show a title and status without a workflow link. Contributors who appear only on an earlier version are included when that version is public or accessible through the editorial workflow. OPS uses public preprint versions and editorial access in the same server.
+
 #### Screenshot of the history feature:
 
 ![Feature screenshot](/images/feature_screenshot.png)
