@@ -17,7 +17,7 @@ describe('Checks history for an author', function () {
 			cy.get('select[id="sectionId"],select[id="seriesId"]').select(submissionData.section);
 		}
         cy.get('input[id^="checklist-"]').click({ multiple: true });
-		cy.get('input[id=privacyConsent]').click();
+		cy.get('input[name="privacyConsent"]').check();
 		cy.get('button.submitFormButton').click();
     }
 
