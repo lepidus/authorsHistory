@@ -58,6 +58,9 @@
                                         </span>
                                     {/if}
                                 </div>
+                                <div class="dateSubmitted">
+                                    <span>{$sub->getData('dateSubmitted')|date_format:$dateFormatShort}</span>
+                                </div>
                                 <div class="submissionStatus">
                                     {if $entry.published}
                                         <a href="{url page=$submissionType op="view" path=$sub->getBestId()}" target="_blank" rel="noopener noreferrer">
